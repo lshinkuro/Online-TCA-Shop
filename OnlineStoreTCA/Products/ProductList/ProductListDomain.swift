@@ -8,22 +8,25 @@
 import Foundation
 import ComposableArchitecture
 
-struct ProductListDomain: ReducerProtocol {
+@Reducer
+struct ProductListDomain {
+
+    @ObservableState
     struct State: Equatable {
         var dataLoadingStatus = DataLoadingStatus.notStarted
         var shouldOpenCart = false
         var cartState: CartListDomain.State?
         var productList: IdentifiedArrayOf<ProductDomain.State> = []
-        
+
         var shouldShowError: Bool {
             dataLoadingStatus == .error
         }
-        
+
         var isLoading: Bool {
             dataLoadingStatus == .loading
         }
     }
-    
+
     enum Action: Equatable {
         case fetchProducts
         case fetchProductsResponse(TaskResult<[Product]>)
@@ -33,27 +36,36 @@ struct ProductListDomain: ReducerProtocol {
         case resetProduct(product: Product)
         case closeCart
     }
-    
-    var fetchProducts:  @Sendable () async throws -> [Product]
-    var sendOrder:  @Sendable ([CartItem]) async throws -> String
+
+    var fetchProducts: @Sendable () async throws -> [Product]
+    var sendOrder: @Sendable ([CartItem]) async throws -> String
     var uuid: @Sendable () -> UUID
-    
-    var body: some ReducerProtocol<State, Action> {
+
+    var body: some ReducerOf<Self> {
+
         Reduce { state, action in
             switch action {
+
             case .fetchProducts:
+
                 if state.dataLoadingStatus == .success || state.dataLoadingStatus == .loading {
                     return .none
                 }
-                
+
                 state.dataLoadingStatus = .loading
-                return .task {
-                    await .fetchProductsResponse(
-                        TaskResult { try await fetchProducts() }
+
+                return .run { send in
+                    await send(
+                        .fetchProductsResponse(
+                            TaskResult { try await fetchProducts() }
+                        )
                     )
                 }
+
             case .fetchProductsResponse(.success(let products)):
+
                 state.dataLoadingStatus = .success
+
                 state.productList = IdentifiedArrayOf(
                     uniqueElements: products.map {
                         ProductDomain.State(
@@ -62,27 +74,39 @@ struct ProductListDomain: ReducerProtocol {
                         )
                     }
                 )
+
                 return .none
+
             case .fetchProductsResponse(.failure(let error)):
+
                 state.dataLoadingStatus = .error
                 print(error)
-                print("Error getting products, try again later.")
+
                 return .none
+
             case .cart(let action):
+
                 switch action {
+
                 case .didPressCloseButton:
                     return closeCart(state: &state)
+
                 case .dismissSuccessAlert:
+
                     resetProductsToZero(state: &state)
-                    
-                    return .task {
-                        .closeCart
+
+                    return .run { send in
+                        await send(.closeCart)
                     }
+
                 case .cartItem(_, let action):
+
                     switch action {
+
                     case .deleteCartItem(let product):
-                        return .task {
-                            .resetProduct(product: product)
+
+                        return .run { send in
+                            await send(.resetProduct(product: product))
                         }
                     }
                 default:
@@ -105,19 +129,17 @@ struct ProductListDomain: ReducerProtocol {
                 state.cartState = isPresented
                 ? CartListDomain.State(
                     cartItems: IdentifiedArrayOf(
-                        uniqueElements: state
-                            .productList
-                            .compactMap { state in
-                                state.count > 0
-                                ? CartItemDomain.State(
-                                    id: uuid(),
-                                    cartItem: CartItem(
-                                        product: state.product,
-                                        quantity: state.count
-                                    )
+                        uniqueElements: state.productList.compactMap { productState in
+                            productState.count > 0
+                            ? CartItemDomain.State(
+                                id: uuid(),
+                                cartItem: CartItem(
+                                    product: productState.product,
+                                    quantity: productState.count
                                 )
-                                : nil
-                            }
+                            )
+                            : nil
+                        }
                     )
                 )
                 : nil
@@ -133,10 +155,8 @@ struct ProductListDomain: ReducerProtocol {
             CartListDomain(sendOrder: sendOrder)
         }
     }
-    
-    private func closeCart(
-        state: inout State
-    ) -> EffectTask<Action> {
+
+    private func closeCart(state: inout State) -> Effect<Action> {
         state.shouldOpenCart = false
         state.cartState = nil
         

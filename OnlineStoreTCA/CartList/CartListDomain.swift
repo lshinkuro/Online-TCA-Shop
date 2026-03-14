@@ -8,7 +8,9 @@
 import Foundation
 import ComposableArchitecture
 
-struct CartListDomain: ReducerProtocol {
+@Reducer
+struct CartListDomain: Reducer {
+    @ObservableState
     struct State: Equatable {
         var dataLoadingStatus = DataLoadingStatus.notStarted
         var cartItems: IdentifiedArrayOf<CartItemDomain.State> = []
@@ -44,12 +46,12 @@ struct CartListDomain: ReducerProtocol {
     
     private func verifyPayButtonVisibility(
         state: inout State
-    ) -> EffectTask<Action> {
+    ) -> Effect<Action> {
         state.isPayButtonDisable = state.totalPrice == 0.0
         return .none
     }
     
-    var body: some ReducerProtocol<State, Action> {
+    var body: some Reducer<State, Action> {
         Reduce { state, action in
             switch action {
             case .didPressCloseButton:
@@ -58,7 +60,7 @@ struct CartListDomain: ReducerProtocol {
                 switch action {
                 case .deleteCartItem:
                     state.cartItems.remove(id: id)
-                    return EffectTask(value: .getTotalPrice)
+                    return .send(.getTotalPrice)
                 }
             case .getTotalPrice:
                 let items = state.cartItems.map { $0.cartItem }
@@ -67,20 +69,18 @@ struct CartListDomain: ReducerProtocol {
                 })
                 return verifyPayButtonVisibility(state: &state)
             case .didPressPayButton:
-                state.confirmationAlert = AlertState(
-                    title: TextState("Confirm your purchase"),
-                    message: TextState("Do you want to proceed with your purchase of \(state.totalPriceString)?"),
-                    buttons: [
-                        .default(
-                            TextState("Pay \(state.totalPriceString)"),
-                            action: .send(.didConfirmPurchase)
-                        ),
-                        .cancel(
-                            TextState("Cancel"),
-                            action: .send(.didCancelConfirmation)
-                        )
-                    ]
-                )
+                state.confirmationAlert = AlertState(title: {
+                    TextState("Confirm your purchase")
+                }, actions: {
+                    ButtonState(action: .send(.didConfirmPurchase), label: {
+                        TextState("Pay \(state.totalPriceString)")
+                    })
+
+                    ButtonState(action: .send(.didCancelConfirmation), label: {
+                        TextState("Cancel")
+                    })
+                })
+
                 return .none
             case .didCancelConfirmation:
                 state.confirmationAlert = nil
@@ -93,35 +93,39 @@ struct CartListDomain: ReducerProtocol {
                 return .none
             case .didReceivePurchaseResponse(.success(let message)):
                 state.dataLoadingStatus = .success
-                state.successAlert = AlertState(
-                    title: TextState("Thank you!"),
-                    message: TextState("Your order is in process."),
-                    buttons: [
-                        .default(TextState("Done"), action: .send(.dismissSuccessAlert))
-                    ]
-                )
+                state.successAlert = AlertState {
+                    TextState("Thank you!")
+                } actions: {
+                    ButtonState(action: .send(.dismissSuccessAlert), label: {
+                        TextState("Done")
+                    })
+                } message: {
+                    TextState("Your order is in process.")
+                }
                 print("Success: ", message)
                 return .none
             case .didReceivePurchaseResponse(.failure(let error)):
                 state.dataLoadingStatus = .error
-                state.errorAlert = AlertState(
-                    title: TextState("Oops!"),
-                    message: TextState("Unable to send order, try again later."),
-                    buttons: [
-                        .default(TextState("Done"), action: .send(.dismissErrorAlert))
-                    ]
-                )
+                state.errorAlert = AlertState {
+                    TextState("Oops!")
+                } actions: {
+                    ButtonState(action: .send(.dismissErrorAlert), label: {
+                        TextState("Done")
+                    })
+                } message: {
+                    TextState("Unable to send order, try again later.")
+                }
                 print("Error sending your order:", error.localizedDescription)
                 return .none
             case .didConfirmPurchase:
                 state.dataLoadingStatus = .loading
                 let items = state.cartItems.map { $0.cartItem }
-                return .task {
-                    await .didReceivePurchaseResponse(
+                return .run { send in
+                    await send(.didReceivePurchaseResponse(
                         TaskResult{
                             try await sendOrder(items)
                         }
-                    )
+                    ))
                 }
             }
         }
@@ -130,4 +134,3 @@ struct CartListDomain: ReducerProtocol {
         }
     }
 }
-

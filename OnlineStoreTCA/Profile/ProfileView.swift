@@ -9,37 +9,35 @@ import SwiftUI
 import ComposableArchitecture
 
 struct ProfileView: View {
-    let store: Store<ProfileDomain.State, ProfileDomain.Action>
-    
+    let store: StoreOf<ProfileDomain>
+
     var body: some View {
-        WithViewStore(self.store) { viewStore in
-            NavigationView {
-                ZStack {
-                    Form {
-                        Section {
-                            Text(viewStore.profile.firstName.capitalized)
-                            +
-                            Text(" \(viewStore.profile.lastName.capitalized)")
-                        } header: {
-                            Text("Full name")
-                        }
-                        
-                        Section {
-                            Text(viewStore.profile.email)
-                        } header: {
-                            Text("Email")
-                        }
+        NavigationView {
+            ZStack {
+                Form {
+                    Section {
+                        Text(store.profile.firstName.capitalized)
+                        +
+                        Text(" \(store.profile.lastName.capitalized)")
+                    } header: {
+                        Text("Full name")
                     }
-                    
-                    if viewStore.isLoading {
-                        ProgressView()
+
+                    Section {
+                        Text(store.profile.email)
+                    } header: {
+                        Text("Email")
                     }
                 }
-                .task {
-                    viewStore.send(.fetchUserProfile)
+
+                if store.isLoading {
+                    ProgressView()
                 }
-                .navigationTitle("Profile")
             }
+            .task {
+                store.send(.fetchUserProfile)
+            }
+            .navigationTitle("Profile")
         }
     }
 }

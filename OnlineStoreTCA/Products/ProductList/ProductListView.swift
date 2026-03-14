@@ -9,19 +9,20 @@ import SwiftUI
 import ComposableArchitecture
 
 struct ProductListView: View {
-    let store: Store<ProductListDomain.State,ProductListDomain.Action>
-    
+    let store: StoreOf<ProductListDomain>
+
     var body: some View {
-        WithViewStore(self.store) { viewStore in
-            NavigationView {
+        NavigationView {
+            WithPerceptionTracking {
                 Group {
-                    if viewStore.isLoading {
+                    if store.isLoading {
                         ProgressView()
                             .frame(width: 100, height: 100)
-                    } else if viewStore.shouldShowError {
+
+                    } else if store.shouldShowError {
                         ErrorView(
                             message: "Oops, we couldn't fetch product list",
-                            retryAction: { viewStore.send(.fetchProducts) }
+                            retryAction: { store.send(.fetchProducts) }
                         )
                         
                     } else {
@@ -39,31 +40,26 @@ struct ProductListView: View {
                     }
                 }
                 .task {
-                    viewStore.send(.fetchProducts)
+                    store.send(.fetchProducts)
                 }
                 .navigationTitle("Products")
                 .toolbar {
                     ToolbarItem(placement: .navigationBarTrailing) {
                         Button {
-                            viewStore.send(.setCartView(isPresented: true))
+                            store.send(.setCartView(isPresented: true))
                         } label: {
                             Text("Go to Cart")
                         }
                     }
                 }
                 .sheet(
-                    isPresented: viewStore.binding(
-                        get: \.shouldOpenCart,
-                        send: ProductListDomain.Action.setCartView(isPresented:)
+                    isPresented: .init(
+                        get: { store.shouldOpenCart },
+                        set: { store.send(.setCartView(isPresented: $0)) }
                     )
                 ) {
-                    IfLetStore(
-                        self.store.scope(
-                            state: \.cartState,
-                            action: ProductListDomain.Action.cart
-                        )
-                    ) {
-                        CartListView(store: $0)
+                    if let cartStore = store.scope(state: \.cartState, action: \.cart) {
+                        CartListView(store: cartStore)
                     }
                 }
                 
